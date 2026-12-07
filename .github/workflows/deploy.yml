@@ -32,8 +32,9 @@ jobs:
       - run: npm ci
 
       - name: Sync Airbnb / Booking.com calendars
-        # If a feed is down, deploy anyway; the site falls back to sample data only when no file exists.
-        continue-on-error: true
+        # Fails if any feed is down or ICAL_URLS has an unknown unit id. The deploy
+        # is then skipped and the last good deployment (and its calendar) stays live,
+        # instead of publishing a calendar that is missing bookings.
         env:
           ICAL_URLS: ${{ secrets.ICAL_URLS }}
         run: npm run sync-calendars

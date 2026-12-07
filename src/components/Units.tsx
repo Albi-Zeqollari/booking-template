@@ -45,15 +45,17 @@ export function Units({ search, availability, onClear, onOpen }: UnitsProps) {
   const { t, lang } = useLang();
   const eur = (n: number) => formatEur(n, lang);
 
+  // Until the calendar file has loaded, don't claim anything is available.
+  const pending = availability.source === 'loading';
   const results = SITE.units.map((unit) => {
-    if (!search) return { unit, check: null, price: null };
+    if (!search || pending) return { unit, check: null, price: null };
     const nights = bookedNights(availability.data[unit.id]);
     const check = checkStay(unit, nights, search.checkIn, search.checkOut, search.guests);
     return { unit, check, price: quote(unit, search.checkIn, search.checkOut, search.guests) };
   });
   const availableCount = results.filter((r) => r.check?.ok).length;
   // Available apartments first when searching.
-  const ordered = search ? [...results].sort((a, b) => Number(!!b.check?.ok) - Number(!!a.check?.ok)) : results;
+  const ordered = search && !pending ? [...results].sort((a, b) => Number(!!b.check?.ok) - Number(!!a.check?.ok)) : results;
 
   return (
     <section className="section" id="apartments">
@@ -63,7 +65,7 @@ export function Units({ search, availability, onClear, onOpen }: UnitsProps) {
           <p className="section-lead">{t('units.subtitle')}</p>
         </Reveal>
 
-        {search && (
+        {search && !pending && (
           <div className="results-bar" role="status">
             <span>
               {t('units.results', {

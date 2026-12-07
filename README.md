@@ -34,7 +34,7 @@ Albanian. There is no backend or database, and the site stores no data.
 
 ## Run it
 
-Requires Node 22.12+.
+Requires Node 22.18+.
 
 ```bash
 npm install
@@ -66,8 +66,9 @@ npm run preview   # serve dist/ locally
 
 ## Calendar sync (Airbnb / Booking.com)
 
-The site reads `public/availability.json` when it exists, and otherwise
-shows **sample** bookings (the demo). `scripts/sync-ical.mjs` builds that file
+The site reads `public/availability.json` when it exists. Without it, the demo
+shows **sample** bookings; with `demo: false` the site never does, and shows
+no bookings instead. `scripts/sync-ical.mjs` builds that file
 from each platform's iCal **export** link:
 
 - **Airbnb:** Calendar → Availability → *Connect calendars* → *Export calendar*.
@@ -76,7 +77,8 @@ from each platform's iCal **export** link:
 To turn it on in the GitHub repo:
 
 1. **Settings → Secrets and variables → Actions → Secrets:** add `ICAL_URLS`.
-   The keys are the apartment ids from `config.ts`:
+   The keys are the apartment ids from `config.ts` (the sync stops on an
+   unknown key, and warns about an apartment with no feed):
    ```json
    {
      "studio": ["https://www.airbnb.com/calendar/ical/….ics?s=…", "https://admin.booking.com/…/ical.html?t=…"],
@@ -94,9 +96,13 @@ To turn it on in the GitHub repo:
 
 How it behaves:
 
-- Blocked ranges from all feeds of an apartment are merged. If one feed fails,
-  the others are still used. If every feed fails, the deploy keeps going, and
-  the site falls back to sample data only if no file was produced at all.
+- Blocked ranges from all feeds of an apartment are merged.
+- **All or nothing:** if any feed fails, the workflow run fails and nothing is
+  deployed. The last good deployment, with its calendar, stays live until a
+  later run succeeds. An older but complete calendar is safer than a new one
+  that is missing a platform's bookings. GitHub emails the repo owner about
+  failed runs. A feed that keeps failing (e.g. a removed listing) blocks every
+  deploy, code changes included, until `ICAL_URLS` is fixed.
 - **The other direction is manual:** when the host accepts a direct booking,
   they block those dates on Airbnb and Booking.com. Exporting the site's own
   bookings as iCal would need a backend.

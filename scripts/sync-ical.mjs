@@ -13,16 +13,27 @@
  * Keys must match the unit ids in src/config.ts. Without ICAL_URLS the script
  * does nothing and the site shows sample availability (demo mode).
  * The URLs are never printed.
+ *
+ * All or nothing: if a key is unknown or any feed fails, the script exits
+ * with an error and writes nothing. In CI that stops the deploy, so the last
+ * good deployment (and its calendar) stays live, instead of a calendar that
+ * is missing a platform's bookings and shows booked nights as free.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// Node 22.18+ loads TypeScript directly; config.ts has no runtime imports.
+import { SITE } from '../src/config.ts';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../public/availability.json');
 
 const raw = process.env.ICAL_URLS;
 if (!raw) {
-  console.log('ICAL_URLS is not set: skipping calendar sync (the site will use sample availability).');
+  console.log(
+    SITE.demo
+      ? 'ICAL_URLS is not set: skipping calendar sync (the demo shows sample availability).'
+      : 'Warning: ICAL_URLS is not set and demo is false: the site will show no bookings at all.',
+  );
   process.exit(0);
 }
 
@@ -32,6 +43,21 @@ try {
 } catch {
   console.error('ICAL_URLS is not valid JSON.');
   process.exit(1);
+}
+if (!config || typeof config !== 'object' || Array.isArray(config)) {
+  console.error('ICAL_URLS must be a JSON object: { "<unit id>": "<url>" or ["<url>", …] }.');
+  process.exit(1);
+}
+
+// A misspelled key would leave that apartment's calendar empty: every night free.
+const unitIds = SITE.units.map((u) => u.id);
+const unknown = Object.keys(config).filter((id) => !unitIds.includes(id));
+if (unknown.length) {
+  console.error(`ICAL_URLS has unknown unit ids: ${unknown.join(', ')}. Expected: ${unitIds.join(', ')} (see src/config.ts).`);
+  process.exit(1);
+}
+for (const id of unitIds.filter((id) => !(id in config))) {
+  console.warn(`Warning: no calendar feed for "${id}". The site will show it with no bookings.`);
 }
 
 const toISO = (yyyymmdd) => `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
@@ -75,6 +101,7 @@ for (const [unitId, value] of Object.entries(config)) {
   const ranges = [];
   for (const [i, url] of urls.entries()) {
     try {
+      if (typeof url !== 'string' || !/^https?:\/\//.test(url)) throw new Error('not an http(s) URL');
       const res = await fetch(url, { headers: { 'User-Agent': 'booking-site-ical-sync' }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const events = parseIcs(await res.text());
@@ -89,8 +116,8 @@ for (const [unitId, value] of Object.entries(config)) {
   units[unitId] = merge(ranges).filter((r) => r.end >= today);
 }
 
-if (failures && Object.values(units).every((r) => r.length === 0)) {
-  console.error('Every feed failed: keeping the previous availability (not writing the file).');
+if (failures) {
+  console.error(`${failures} feed(s) failed: not writing the file, so the previous availability stays live.`);
   process.exit(1);
 }
 

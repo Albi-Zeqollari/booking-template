@@ -4,30 +4,46 @@ import { SITE, type UnitId } from './config';
 
 export interface AvailabilityState {
   data: Availability;
-  source: 'sample' | 'sync';
+  /**
+   * sync: public/availability.json. sample: made-up bookings, demo only.
+   * loading: live site, file not loaded yet. none: live site, no file.
+   */
+  source: 'sync' | 'sample' | 'loading' | 'none';
   /** ISO timestamp of the last calendar sync (sync only). */
   updated?: string;
 }
 
+function noBookings(): Availability {
+  const data = {} as Availability;
+  for (const unit of SITE.units) data[unit.id] = [];
+  return data;
+}
+
 /**
  * Uses public/availability.json when the CI calendar sync produced one
- * (scripts/sync-ical.mjs); otherwise sample bookings for the demo.
+ * (scripts/sync-ical.mjs). Without it, the demo shows sample bookings; a
+ * live site (SITE.demo false) never does, because guests would take them
+ * for the host's real calendar.
  */
 export function useAvailability(): AvailabilityState {
-  const [state, setState] = useState<AvailabilityState>(() => ({ data: sampleAvailability(), source: 'sample' }));
+  const [state, setState] = useState<AvailabilityState>(() =>
+    SITE.demo ? { data: sampleAvailability(), source: 'sample' } : { data: noBookings(), source: 'loading' },
+  );
 
   useEffect(() => {
     let cancelled = false;
     fetch(`${import.meta.env.BASE_URL}availability.json`, { cache: 'no-store' })
       .then((res) => (res.ok && res.headers.get('content-type')?.includes('json') ? res.json() : null))
       .then((json: { updated?: string; units?: Partial<Record<UnitId, Booking[]>> } | null) => {
-        if (cancelled || !json?.units) return;
-        const data = {} as Availability;
+        if (cancelled) return;
+        if (!json?.units) throw new Error('no availability file');
+        const data = noBookings();
         for (const unit of SITE.units) data[unit.id] = json.units[unit.id] ?? [];
         setState({ data, source: 'sync', updated: json.updated });
       })
       .catch(() => {
-        /* keep sample data */
+        // Demo: keep the sample bookings. Live site: show no bookings; the host confirms every request.
+        if (!cancelled && !SITE.demo) setState({ data: noBookings(), source: 'none' });
       });
     return () => {
       cancelled = true;
