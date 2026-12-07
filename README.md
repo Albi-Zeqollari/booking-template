@@ -91,7 +91,7 @@ To turn it on in the GitHub repo:
 2. **Settings → Secrets and variables → Actions → Variables:** add
    `ICAL_SYNC` = `true`. This turns on the hourly refresh (the `schedule` in
    `.github/workflows/deploy.yml`).
-3. Run the workflow once (*Actions → Deploy to GitHub Pages → Run workflow*).
+3. Run the workflow once (*Actions → Deploy to Cloudflare Pages → Run workflow*).
    The page then shows "Calendar synced … · time".
 
 How it behaves:
@@ -130,10 +130,36 @@ then `npm run dev`. The generated file is git-ignored.
 
 ## Deploy
 
-The demo deploys to GitHub Pages on every push to `main`, and hourly when
-calendar sync is on. For a client, any static host works (Cloudflare Pages,
-Netlify, Vercel). Run the same `npm run sync-calendars && npm run build`
-there, on a schedule.
+The site deploys to **Cloudflare Pages** (free, also for private repos) from
+GitHub Actions: on every push to `main`, and hourly when calendar sync is on.
+GitHub does the build and the calendar sync; Cloudflare only serves the
+files. Use one repo and one Cloudflare Pages project per host.
+
+One-time setup per host:
+
+1. **Create the Pages project.** Cloudflare dashboard → *Workers & Pages* →
+   *Create* → *Pages* → *Upload assets* (Direct Upload), name it, e.g.
+   `nova-stays`. Don't connect it to Git: the GitHub Action uploads the
+   build. Or from a terminal:
+   `npx wrangler pages project create nova-stays --production-branch=main`.
+2. **Create an API token.** Cloudflare dashboard → *My Profile* → *API Tokens* →
+   *Create Token* → *Custom token*, permission **Account → Cloudflare Pages →
+   Edit**, limited to the host's account. Nothing more is needed.
+3. **In the GitHub repo** (*Settings → Secrets and variables → Actions*):
+   - Secrets: `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID`
+     (shown on the dashboard's *Workers & Pages* overview, or in the URL).
+   - Variable: `CLOUDFLARE_PROJECT` = the project name from step 1.
+4. **Deploy:** push to `main`, or *Actions → Deploy to Cloudflare Pages → Run
+   workflow*. The site is live at `https://<project>.pages.dev`. A manual run
+   from another branch makes a preview at `https://<branch>.<project>.pages.dev`
+   without touching the live site.
+5. **Custom domain:** in the Pages project → *Custom domains* → *Set up a
+   domain*. Register the domain in the host's name; it is simplest when its
+   DNS is on Cloudflare too.
+
+Without the Cloudflare secrets and variable, the workflow stops with an error
+naming what is missing. Any other static host works too (Netlify, Vercel):
+run the same `npm run sync-calendars && npm run build` there, on a schedule.
 
 ## Privacy by design
 
